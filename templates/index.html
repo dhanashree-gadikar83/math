@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PCA Behaviour Prediction Lab</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">∑</span><div><b>PCA LAB</b><small>MATHEMATICS × MACHINE LEARNING</small></div></div>
+  <span class="pill">SYNTHETIC DATA DEMO</span>
+</header>
+<main>
+  <section class="hero">
+    <div>
+      <p class="eyebrow">PRINCIPAL COMPONENT ANALYSIS</p>
+      <h1>Behaviour <span>Prediction</span></h1>
+      <p class="sub">Explore how dimensionality reduction and classification work together.</p>
+    </div>
+    <div class="hero-mark">PCA<br><small>→ ML</small></div>
+  </section>
+
+  <section class="stats">
+    <article class="stat"><small>DATASET RECORDS</small><strong>600</strong><span>Synthetic observations</span></article>
+    <article class="stat"><small>ORIGINAL FEATURES</small><strong>7</strong><span>Behaviour-related inputs</span></article>
+    <article class="stat"><small>COMPONENTS SELECTED</small><strong>{{ components }}</strong><span>To retain ≥90% variance</span></article>
+    <article class="stat"><small>TEST ACCURACY</small><strong>{{ accuracy }}%</strong><span>On this generated sample</span></article>
+  </section>
+
+  <section class="panel">
+    <div class="section-head"><div><p class="eyebrow">01 / LIVE CLASSIFICATION</p><h2>Try a prediction</h2></div><span class="tag">MODEL READY</span></div>
+    <p class="muted">Change the example values and click Predict. The trained pipeline applies scaling, PCA and Logistic Regression.</p>
+    <form id="predict-form">
+      <div class="fields">
+        {% set examples = [5, 85, 3, 7, 90, 2, 4] %}
+        {% for feature in features %}
+        <label>{{ feature }}
+          <input type="number" name="f{{ loop.index0 }}" value="{{ examples[loop.index0] }}" step="any" required>
+        </label>
+        {% endfor %}
+      </div>
+      <div class="actions"><button type="submit">Run prediction <span>→</span></button><button type="button" class="secondary" id="reset">Reset example</button></div>
+    </form>
+    <div id="result" class="result hidden" aria-live="polite"></div>
+  </section>
+
+  <section class="two">
+    <article class="panel">
+      <p class="eyebrow">02 / PCA ANALYSIS</p><h2>Explained variance</h2>
+      <p class="muted">Variance captured by each selected principal component.</p>
+      <canvas id="varianceChart"></canvas>
+      <div class="note">Total retained variance: <b>{{ variance }}%</b></div>
+    </article>
+    <article class="panel">
+      <p class="eyebrow">03 / MODEL EVALUATION</p><h2>Confusion matrix</h2>
+      <p class="muted">Rows are actual classes; columns are predicted classes.</p>
+      <div class="matrix-wrap"><table class="matrix">
+        <tr><th>Actual ↓ / Pred. →</th>{% for c in classes %}<th>{{ c }}</th>{% endfor %}</tr>
+        {% for row in matrix %}<tr><th>{{ classes[loop.index0] }}</th>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}
+      </table></div>
+      <div class="note">Test records: <b>{{ test_n }}</b> · Training records: <b>{{ train_n }}</b></div>
+    </article>
+  </section>
+
+  <section class="panel">
+    <div class="section-head"><div><p class="eyebrow">04 / DATASET EXPLORER</p><h2>Sample records</h2></div><a class="download" href="/download">Download CSV ↓</a></div>
+    <div class="table-wrap"><table class="data"><thead><tr>{% for f in features %}<th>{{ f }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rows %}<tr>{% for f in features %}<td>{{ row[f] }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+    <p class="muted tiny">Showing 8 of 600 generated records.</p>
+  </section>
+
+  <section class="pipeline">
+    <p class="eyebrow">05 / HOW THE MODEL WORKS</p>
+    <div class="steps"><div><b>01</b><strong>StandardScaler</strong><small>Comparable scales</small></div><i>→</i><div><b>02</b><strong>PCA</strong><small>7 features → {{ components }} components</small></div><i>→</i><div><b>03</b><strong>Logistic Regression</strong><small>Learn categories</small></div><i>→</i><div><b>04</b><strong>Prediction</strong><small>One of 3 classes</small></div></div>
+  </section>
+  <footer>Educational demonstration only. Synthetic records are not real student data; predictions must not be used to judge or label real people.</footer>
+</main>
+<script>
+const varianceValues = {{ variance_list | tojson }};
+new Chart(document.getElementById('varianceChart'), {
+  type: 'bar',
+  data: { labels: varianceValues.map((_,i) => 'PC' + (i+1)),
+    datasets: [{ label: 'Explained variance (%)', data: varianceValues, borderWidth: 0, borderRadius: 7 }] },
+  options: { responsive: true, plugins: { legend: { display: false } },
+    scales: { y: { beginAtZero: true, title: { display: true, text: 'Variance (%)' } } } }
+});
+const form = document.getElementById('predict-form');
+const result = document.getElementById('result');
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  result.className = 'result';
+  result.textContent = 'Calculating prediction…';
+  const response = await fetch('/predict', {method:'POST', body:new FormData(form)});
+  const data = await response.json();
+  if (!response.ok) { result.textContent = data.error || 'Prediction failed.'; return; }
+  const bars = Object.entries(data.probabilities).map(([name,p]) =>
+    `<div class="prob"><div><span>${name}</span><b>${p}%</b></div><div class="track"><i style="width:${p}%"></i></div></div>`).join('');
+  result.innerHTML = `<small>MODEL OUTPUT</small><h3>${data.prediction}</h3><p>Model class probabilities (not a measure of a person's worth or ability):</p>${bars}`;
+});
+document.getElementById('reset').addEventListener('click', () => {
+  [5,85,3,7,90,2,4].forEach((v,i) => form.elements['f'+i].value=v);
+  result.className='result hidden'; result.innerHTML='';
+});
+</script>
+</body></html>
